@@ -35,7 +35,7 @@
   $: yFor = (value) => 245 - ((value - scaleMin) / (scaleMax - scaleMin || 1)) * 205;
   $: cutoffY = yFor(cutoff);
 
-  function parseLog(text) {
+  function parseLog(text, selectedTestType) {
     const parsed = [];
     const foundChannels = new Set();
     const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
@@ -49,8 +49,21 @@
       const timestamp = new Date(fields[0].replace(' ', 'T'));
       if (Number.isNaN(timestamp.getTime())) continue;
 
-      const rawValues = fields[5].split(',').map((value) => Number.parseFloat(value.trim()));
-      const labels = (fields[6] || '').split(',').map((label) => label.trim()).filter(Boolean);
+      let rawValues = [];
+      let labels = [];
+
+      if (selectedTestType === 'la') {
+        // LA logs store the voltage in the final populated column and do not
+        // include a separate channel-label column.
+        const voltageField = [...fields].reverse().find((field) => field !== '');
+        rawValues = (voltageField || '').split(',').map((value) => Number.parseFloat(value.trim()));
+        labels = rawValues.map((_, index) => rawValues.length > 1 ? `LA Voltage ${index + 1}` : 'LA Voltage');
+      } else {
+        // ACH Plus / BrainAmp-family logs store voltage values in column 6
+        // and channel names in the following column.
+        rawValues = (fields[5] || '').split(',').map((value) => Number.parseFloat(value.trim()));
+        labels = (fields[6] || '').split(',').map((label) => label.trim()).filter(Boolean);
+      }
       if (!labels.length || !rawValues.some(Number.isFinite)) continue;
 
       const values = {};
@@ -75,7 +88,7 @@
     if (!file) return;
     errorMessage = '';
     try {
-      const result = parseLog(await file.text());
+      const result = parseLog(await file.text(), testType);
       records = result.records;
       channels = result.channels;
       visibleChannels = Object.fromEntries(channels.map((channel) => [channel, true]));
